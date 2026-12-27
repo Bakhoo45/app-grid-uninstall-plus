@@ -1,0 +1,8 @@
+{
+  "name": "App Grid Uninstall Plus",
+  "description": "Review the exact package before uninstalling a DEB, Snap, Flatpak, Waydroid app, portable app, or verified manual installation from the Ubuntu app grid. Local fork of App Grid Uninstall v6.",
+  "uuid": "appgrid-uninstall-plus@local",
+  "version": 2,
+  "shell-version": ["50"],
+  "settings-schema": "org.gnome.shell.extensions.appgrid-uninstall-plus"
+}
