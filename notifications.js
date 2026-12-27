@@ -6,9 +6,40 @@ export class RemovalNotice {
         this.current = null;
     }
 
+    _track(note) {
+        this.current = note;
+        note.connect('destroy', () => {
+            if (this.current === note)
+                this.current = null;
+        });
+    }
+
+    _classic(title, body) {
+        let note = this.current;
+        if (note && typeof note.update === 'function') {
+            note.update(title, body);
+            note.source.showNotification(note);
+            return;
+        }
+        this.clear();
+        const source = new MessageTray.Source('App Grid Uninstall Plus', 'user-trash-symbolic');
+        Main.messageTray.add(source);
+        try {
+            note = new MessageTray.Notification(source, title, body);
+            this._track(note);
+            note.setTransient(false);
+            source.showNotification(note);
+        } catch (error) {
+            source.destroy();
+            throw error;
+        }
+    }
+
     update(title, body, final = false) {
         try {
-            if (this.current) {
+            if (typeof MessageTray.getSystemSource !== 'function') {
+                this._classic(title, body);
+            } else if (this.current) {
                 this.current.title = title;
                 this.current.body = body;
                 this.current.acknowledged = false;
@@ -18,20 +49,15 @@ export class RemovalNotice {
                     source, title, body, isTransient: false, forFeedback: true,
                     iconName: 'user-trash-symbolic',
                 });
-                this.current = note;
-                note.connect('destroy', () => {
-                    if (this.current === note)
-                        this.current = null;
-                });
+                this._track(note);
                 source.addNotification(note);
             }
         } catch (error) {
             this.clear();
-            console.warn('Uninstall notification failed: ' + error.message);
             try {
                 Main.notify(title, body);
             } catch (fallback) {
-                console.warn(fallback.message);
+                logError(fallback);
             }
         }
         if (final)
@@ -39,11 +65,9 @@ export class RemovalNotice {
     }
 
     clear() {
-        try {
-            this.current?.destroy();
-        } catch (error) {
-            console.warn(error.message);
-        }
+        const current = this.current;
         this.current = null;
+        if (current)
+            current.destroy();
     }
 }

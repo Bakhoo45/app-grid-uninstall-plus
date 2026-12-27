@@ -4,7 +4,7 @@ import GLib from 'gi://GLib';
 export class PackageDetector {
     constructor(root, app) {
         const info = app.get_app_info();
-        if (!info?.get_filename() || !app.get_id())
+        if (!info || !info.get_filename() || !app.get_id())
             throw new Error('There is no desktop launcher for this app.');
         this._argv = ['/usr/bin/python3', '-I', '-B',
             GLib.build_filenamev([root, 'backend.py']), app.get_id(), info.get_filename()];
@@ -28,7 +28,7 @@ export class PackageDetector {
                 try {
                     const [, out, err] = process.communicate_utf8_finish(result);
                     if (!out)
-                        throw new Error(err?.trim().slice(-400) || 'The uninstaller stopped unexpectedly.');
+                        throw new Error((err || '').trim().slice(-400) || 'The uninstaller stopped unexpectedly.');
                     const response = JSON.parse(out);
                     if (response.error || !process.get_successful())
                         throw new Error(response.error || 'Package operation failed.');

@@ -19,7 +19,7 @@ export class SystemAppGuard {
     if (!app)
       return true;
 
-    const appId = this._normalizeAppId(app.get_id?.() ?? '');
+    const appId = this._normalizeAppId(app.get_id() || '');
     const blockedAppIds = this._getUserBlockedAppIds();
 
     if (blockedAppIds.has(appId))
@@ -28,8 +28,8 @@ export class SystemAppGuard {
     if (PROTECTED_APP_IDS.has(appId))
       return true;
 
-    const appInfo = app.get_app_info?.();
-    if (appInfo && !appInfo.should_show?.())
+    const appInfo = app.get_app_info();
+    if (appInfo && !appInfo.should_show())
       return true;
 
     return false;
@@ -44,7 +44,7 @@ export class SystemAppGuard {
       return new Set();
 
     try {
-      const entries = this._settings.get_strv('blocked-apps') ?? [];
+      const entries = this._settings.get_strv('blocked-apps') || [];
       return new Set(entries.map(appId => this._normalizeAppId(appId)));
     } catch (_) {
       return new Set();

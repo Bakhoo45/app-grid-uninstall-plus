@@ -1,8 +1,16 @@
 {
   "name": "App Grid Uninstall Plus",
-  "description": "Review the exact package before uninstalling a DEB, Snap, Flatpak, Waydroid app, portable app, or verified manual installation from the Ubuntu app grid. Local fork of App Grid Uninstall v6.",
-  "uuid": "appgrid-uninstall-plus@local",
-  "version": 2,
-  "shell-version": ["50"],
-  "settings-schema": "org.gnome.shell.extensions.appgrid-uninstall-plus"
+  "description": "Review and uninstall applications from the GNOME app grid. Supports DEB, Snap, Flatpak, Waydroid, AppImage and recognized manual installations. Requires Python 3.8 or newer and PyGObject. Fork of App Grid Uninstall by i-soumya18.",
+  "uuid": "appgrid-uninstall-plus@bakhoo45.github.io",
+  "shell-version": [
+    "45",
+    "46",
+    "47",
+    "48",
+    "49",
+    "50",
+    "51"
+  ],
+  "settings-schema": "org.gnome.shell.extensions.appgrid-uninstall-plus",
+  "url": "https://github.com/Bakhoo45/app-grid-uninstall-plus"
 }

@@ -12,7 +12,7 @@ os.environ.update(HOME=str(home), XDG_DATA_HOME=str(home / '.local/share'),
                   GIO_USE_VFS='local')
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import backend as b
-assert b.HOME == home and b.APPS.is_relative_to(home)
+assert b.HOME == home and b.engine.within(b.APPS, home)
 b.APPS.mkdir(parents=True)
 
 

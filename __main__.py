@@ -5,7 +5,12 @@ from pathlib import Path
 import subprocess
 import sys
 import zipfile
-from gi.repository import Gio, GLib, GioUnix
+from gi.repository import Gio, GLib
+try:
+    from gi.repository import GioUnix
+    DesktopAppInfo = GioUnix.DesktopAppInfo
+except (ImportError, AttributeError, ValueError):
+    DesktopAppInfo = Gio.DesktopAppInfo
 
 UUID = 'appgrid-uninstall-plus@local'
 PREVIOUS = 'appgrid-uninstall@i-soumya18.github.io'
@@ -30,7 +35,7 @@ if opts.register or opts.inspect:
             print('Registered', engine.register(*opts.register))
         else:
             import backend
-            info = GioUnix.DesktopAppInfo.new(opts.inspect)
+            info = DesktopAppInfo.new(opts.inspect)
             plan = backend.resolve(opts.inspect, info.get_filename())
             print(plan['scope'], plan['target'])
             print(plan['detail'])
@@ -43,12 +48,23 @@ if opts.register or opts.inspect:
     except Exception as e:
         sys.exit(str(e))
     sys.exit(0)
+archive = Path(sys.argv[0]).resolve()
+if not zipfile.is_zipfile(archive):
+    sys.exit('Run the local ZIP file directly with /usr/bin/python3 -I.')
+with zipfile.ZipFile(archive) as bundle:
+    incoming = json.loads(bundle.read('metadata.json'))
+if incoming.get('uuid') != UUID:
+    sys.exit('Invalid local build ID.')
 version = subprocess.check_output(['/usr/bin/gnome-shell', '--version'], text=True).strip()
-if not opts.restore and not version.split()[-1].split('.')[0] == '50':
-    sys.exit('This build targets GNOME Shell 50. Detected ' + version)
+parts = version.split()[-1].split('.')
+shell = '.'.join(parts[:2]) if parts[0] == '3' else parts[0]
+if not opts.restore and shell not in incoming['shell-version']:
+    sys.exit('This archive targets GNOME ' + ', '.join(incoming['shell-version']) + '. Detected ' + version)
 settings = Gio.Settings.new('org.gnome.shell')
 enabled = list(settings.get_strv('enabled-extensions'))
 disabled = list(settings.get_strv('disabled-extensions'))
+if not opts.restore and 'appgrid-uninstall-plus@bakhoo45.github.io' in enabled:
+    sys.exit('Disable the public edition before installing the local build.')
 if not all(settings.is_writable(k) for k in ('enabled-extensions', 'disabled-extensions')):
     sys.exit('GNOME extension preferences are locked.')
 if opts.check:
@@ -63,9 +79,6 @@ if opts.restore:
         if PREVIOUS not in enabled:
             enabled.append(PREVIOUS)
 else:
-    archive = Path(sys.argv[0]).resolve()
-    if not zipfile.is_zipfile(archive):
-        sys.exit('Run the ZIP file directly with /usr/bin/python3 -I.')
     if target.is_symlink():
         sys.exit('Plus is installed through a symbolic link. The linked files were left alone.')
     backup = None
@@ -73,9 +86,9 @@ else:
     if target.exists():
         import tempfile
         meta = json.loads((target / 'metadata.json').read_text())
-        if meta.get('uuid') != UUID or meta.get('version') != 1:
+        if meta.get('uuid') != UUID or meta.get('version', 0) > incoming['version'] or (meta.get('version') == incoming['version'] and shell in meta.get('shell-version', [])):
             sys.exit('Plus is already installed. Enable it in Extensions.')
-        backup = Path(tempfile.mkdtemp(prefix='plus-v1-', dir=base.parent)) / UUID
+        backup = Path(tempfile.mkdtemp(prefix='plus-backup-', dir=base.parent)) / UUID
         target.rename(backup)
         print('Previous Plus version saved at', backup)
     try:

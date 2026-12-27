@@ -6,7 +6,12 @@ import re
 import subprocess
 import sys
 
-from gi.repository import Gio, GLib, GioUnix
+from gi.repository import Gio, GLib
+try:
+    from gi.repository import GioUnix
+    DesktopAppInfo = GioUnix.DesktopAppInfo
+except (ImportError, AttributeError, ValueError):
+    DesktopAppInfo = Gio.DesktopAppInfo
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import engine
@@ -53,12 +58,12 @@ def stamp(path):
 
 def owned(path):
     return (not path.is_symlink() and path.is_file() and
-            path.stat().st_uid == os.getuid() and path.resolve().is_relative_to(HOME.resolve()))
+            path.stat().st_uid == os.getuid() and engine.within(path.resolve(), HOME.resolve()))
 
 
 def launcher(path):
     try:
-        return GioUnix.DesktopAppInfo.new_from_filename(str(path))
+        return DesktopAppInfo.new_from_filename(str(path))
     except TypeError:
         return None
 
@@ -119,7 +124,7 @@ def android_packages():
 
 def resolve(desktop_id, filename, simulate=True):
     try:
-        info = GioUnix.DesktopAppInfo.new(desktop_id)
+        info = DesktopAppInfo.new(desktop_id)
     except TypeError:
         raise Stop('This launcher is no longer available. Reopen the app grid.')
     if not info or info.get_filename() != filename or not info.should_show():
@@ -132,7 +137,7 @@ def resolve(desktop_id, filename, simulate=True):
         while args and re.match(r'^\w+=', args[0]):
             args.pop(0)
     exe = args[0] if args else ''
-    key = desktop_id.removesuffix('.desktop')
+    key = engine.strip_suffix(desktop_id, '.desktop')
 
     def plan(kind, target, scope, detail, files=(), version='', action='Uninstall', manual=None, flat_shared=False):
         files = list(files)
@@ -162,7 +167,7 @@ def resolve(desktop_id, filename, simulate=True):
 
     snap = info.get_string('X-SnapInstanceName')
     if snap or path.parent == SNAPS or exe.startswith('/snap/bin/'):
-        snap = snap or exe.removeprefix('/snap/bin/').split('.')[0]
+        snap = snap or (exe[10:] if exe.startswith('/snap/bin/') else exe).split('.')[0]
         if (not re.fullmatch(r'[a-z0-9]+(?:-[a-z0-9]+)*(?:_[a-z0-9]{1,10})?', snap)
                 or not (path.parent == SNAPS or local)
                 or not key.startswith(snap + '_') or snap in SNAP_CORE):
@@ -284,7 +289,7 @@ def remove_system(plan):
     if target.is_dir() and (target.parent not in engine.ADMIN_BASES or
                             engine.read_manifest(target, True) != plan['manifest']):
         raise Stop('The folder contents changed. Review the new file list.')
-    if target.is_symlink() or not engine.valid(target.name.removesuffix('.app')):
+    if target.is_symlink() or not engine.valid(engine.strip_suffix(target.name, '.app')):
         raise Stop('Invalid installation target.')
     engine.check_packages(paths, run)
     options = ['--recursive', '--one-file-system', '--preserve-root=all'] if target.is_dir() else []

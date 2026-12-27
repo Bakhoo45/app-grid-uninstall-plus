@@ -1,3 +1,4 @@
+import * as Config from 'resource:///org/gnome/shell/misc/config.js';
 import Clutter from 'gi://Clutter';
 import St from 'gi://St';
 import GLib from 'gi://GLib';
@@ -13,16 +14,22 @@ function shortPath(value) {
 
 function preview(dialog, plan) {
     const scroll = new St.ScrollView({
-        hscrollbar_policy: St.PolicyType.NEVER,
-        vscrollbar_policy: St.PolicyType.AUTOMATIC,
+        hscrollbar_policy: St.PolicyType ? St.PolicyType.NEVER : 2,
+        vscrollbar_policy: St.PolicyType ? St.PolicyType.AUTOMATIC : 1,
         style: 'max-height: 16em;',
         x_expand: true,
     });
     const list = new St.BoxLayout({
-        orientation: Clutter.Orientation.VERTICAL,
+        ...(parseInt(Config.PACKAGE_VERSION, 10) >= 48
+            ? {orientation: Clutter.Orientation.VERTICAL} : {vertical: true}),
         x_expand: true, style: 'spacing: 8px; padding: 4px 12px;',
     });
-    scroll.set_child(list);
+    if (typeof scroll.set_child === 'function')
+        scroll.set_child(list);
+    else if (typeof scroll.add_actor === 'function')
+        scroll.add_actor(list);
+    else
+        scroll.add_child(list);
     dialog.contentLayout.add_child(scroll);
     function text(value, heading = false) {
         const label = new St.Label({text: value, x_expand: true,
@@ -34,24 +41,25 @@ function preview(dialog, plan) {
     }
     function checkbox(value) {
         const box = new CheckBox.CheckBox(value);
-        box.getLabelActor().clutter_text.line_wrap_mode = Pango.WrapMode.WORD_CHAR;
+        if (typeof box.getLabelActor === 'function')
+            box.getLabelActor().clutter_text.line_wrap_mode = Pango.WrapMode.WORD_CHAR;
         list.add_child(box);
         return box;
     }
     text(plan.detail);
     if (plan.manifest)
         text('Installation folder · ' + plan.manifest[0] + ' entries including subfolders', true);
-    if (plan.admin?.length) {
+    if ((plan.admin && plan.admin.length)) {
         text('Delete permanently · All users', true);
         for (const row of plan.admin)
             text(row[0]);
     }
-    if (plan.files?.length) {
+    if ((plan.files && plan.files.length)) {
         text('Move to Trash · This user', true);
         for (const file of plan.files)
             text(shortPath(file));
     }
-    if (!plan.optional?.length)
+    if (!(plan.optional && plan.optional.length))
         return [];
     text('Standard uninstall keeps the data below.', true);
     text('Review each match. Profiles may contain accounts, history or personal files.');
@@ -71,8 +79,16 @@ function preview(dialog, plan) {
 
 export function ask(title, description, action = null, plan = null) {
     const dialog = new ModalDialog.ModalDialog({styleClass: 'prompt-dialog'});
-    const content = new Dialog.MessageDialogContent({title, description});
-    dialog.contentLayout.add_child(content);
+    if (typeof Dialog.MessageDialogContent === 'function') {
+        dialog.contentLayout.add_child(new Dialog.MessageDialogContent({title, description}));
+    } else {
+        for (const value of [title, description]) {
+            const label = new St.Label({text: value});
+            label.clutter_text.line_wrap = true;
+            label.clutter_text.ellipsize = Pango.EllipsizeMode.NONE;
+            dialog.contentLayout.add_child(label);
+        }
+    }
     let approved = null;
     const choices = plan ? preview(dialog, plan) : [];
     const answer = new Promise(resolve => {
@@ -89,11 +105,12 @@ export function ask(title, description, action = null, plan = null) {
         const button = dialog.addButton({
             label: action,
             action: () => {
-                approved = choices.flatMap((box, i) => box.checked ? [i] : []);
+                approved = choices.map((box, i) => box.checked ? i : -1).filter(i => i >= 0);
                 dialog.close();
             },
         });
-        button.add_style_class_name('destructive-action');
+        if (button)
+            button.add_style_class_name('destructive-action');
     }
     if (!dialog.open()) {
         dialog.destroy();

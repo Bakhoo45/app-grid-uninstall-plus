@@ -23,7 +23,7 @@ export class AppGridMenuPatcher {
     if (this._isPatched)
       return;
 
-    const proto = AppDisplay.AppIcon?.prototype;
+    const proto = AppDisplay.AppIcon && AppDisplay.AppIcon.prototype;
     if (!proto) {
       log('[AppGridUninstallPlus] AppIcon prototype not found; skip patch');
       return;
@@ -54,7 +54,7 @@ export class AppGridMenuPatcher {
     if (!this._isPatched)
       return;
 
-    const proto = AppDisplay.AppIcon?.prototype;
+    const proto = AppDisplay.AppIcon && AppDisplay.AppIcon.prototype;
     if (proto && this._patchedMethod && this._originalMethod)
       proto[this._patchedMethod] = this._originalMethod;
 
@@ -72,11 +72,11 @@ export class AppGridMenuPatcher {
       } catch (_) {}
 
       try {
-        separator?.destroy();
+        if (separator) separator.destroy();
       } catch (_) {}
 
       try {
-        item?.destroy();
+        if (item) item.destroy();
       } catch (_) {}
 
       try {

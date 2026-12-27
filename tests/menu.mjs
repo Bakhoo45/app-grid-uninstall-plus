@@ -1,8 +1,13 @@
 import {readFileSync} from 'node:fs';
 import {strict as assert} from 'node:assert';
 import {setImmediate as tick} from 'node:timers/promises';
+const shellVersion = process.argv[2] || '50';
+const major = parseInt(shellVersion);
+const legacy = major < 45;
+const base = process.argv[3] ? new URL('file://' + process.argv[3] + '/') : new URL('../', import.meta.url);
 const files = ['notifications','systemAppGuard','confirmDialog','uninstallManager','appGridMenu','extension'];
-const source = files.map(name => readFileSync(new URL('../' + name + '.js', import.meta.url), 'utf8')
+const code = name => readFileSync(new URL(name + '.js', base), 'utf8');
+const source = files.map(name => code(name)
     .replace(/^import .*$/gm, '').replace(/export (default )?/g, '')).join('\n');
 let last, removed = 0, failures = 0;
 class Signal {
@@ -39,9 +44,39 @@ class Widget extends Signal {
     set_child(){}
     add_child(){}
 }
+class Scroll extends Widget {
+    constructor() {
+        super();
+        this.set_child = major >= 46 ? () => {} : undefined;
+        this.add_actor = major < 46 ? () => {} : undefined;
+    }
+}
+class Layout extends Widget {
+    constructor(properties){
+        super();
+        if (major < 48) {
+            assert.equal(properties.vertical,true);
+            assert.equal(properties.orientation,undefined);
+        } else {
+            assert.equal(properties.orientation,1);
+            assert.equal(properties.vertical,undefined);
+        }
+    }
+}
 class Box extends Widget {
     constructor(){super(); choices.push(this);}
     getLabelActor(){return this;}
+}
+class ClassicNote extends Signal {
+    constructor(source, title, body) {super(); this.source = source; this.update(title,body);}
+    setTransient(value){this.isTransient=value;}
+    update(title, body){this.title=title;this.body=body;}
+}
+class ClassicSource {
+    showNotification(note) {
+        note.acknowledged=false;
+        if (!messages.includes(note)) messages.push(note);
+    }
 }
 class Note extends Signal {
     constructor(values){super();Object.assign(this,values);}
@@ -50,12 +85,12 @@ const sourceTray = {addNotification(note){messages.push(note);note.acknowledged=
 
 const deps = {
     Extension: class {getSettings(){return {get_boolean:()=>allow, get_strv:()=>[]};}},
-    St:{PolicyType:{NEVER:2,AUTOMATIC:1}, ScrollView:Widget, BoxLayout:Widget, Label:Widget},
+    St:{PolicyType:{NEVER:2,AUTOMATIC:1}, ScrollView:Scroll, BoxLayout:Layout, Label:Widget},
     CheckBox:{CheckBox:Box}, GLib:{get_home_dir:()=>'/home/test'},
-    MessageTray:{Notification:Note,getSystemSource:()=>sourceTray},
+    MessageTray:major >= 46 ? {Notification:Note,getSystemSource:()=>sourceTray} : {Notification:ClassicNote,Source:ClassicSource},
     Pango:{WrapMode:{WORD_CHAR:2},EllipsizeMode:{NONE:0}},
-    Clutter:{KEY_Escape:1,Orientation:{VERTICAL:1}}, Config:{PACKAGE_VERSION:'50.1'}, log(){},
-    Main:{notify(){}, notifyError(){failures++;}, overview:{hide(){}}},
+    Clutter:{KEY_Escape:1,Orientation:{VERTICAL:1}}, Config:{PACKAGE_VERSION:shellVersion}, log(){},
+    Main:{messageTray:{add(){}},notify(){}, notifyError(){failures++;}, overview:{hide(){}}},
     AppDisplay:{AppIcon:Icon}, PopupMenu:{PopupSeparatorMenuItem:Item, PopupMenuItem:Item},
     Dialog:{MessageDialogContent:class{}}, ModalDialog:{ModalDialog:Modal},
     PackageDetector:class {
@@ -68,9 +103,39 @@ const deps = {
         }
     },
 };
-const Extension = Function(...Object.keys(deps),source+'\nreturn AppGridUninstallExtension;')(...Object.values(deps));
+function legacyInstance() {
+    const registry = {packageDetector:{PackageDetector:deps.PackageDetector}};
+    const settings = new deps.Extension().getSettings();
+    const extension = {imports:registry, path:'/tmp/fixture', metadata:{'settings-schema':'test'}};
+    let bound = 0;
+    settings.bind = () => { bound++; };
+    class Grid {
+        attach(){}
+        show_all(){assert.equal(major,3);}
+    }
+    if (major >= 40) delete Grid.prototype.show_all;
+    const imports = {
+        misc:{config:deps.Config, extensionUtils:{getCurrentExtension:()=>extension,getSettings:()=>settings}},
+        ui:{messageTray:deps.MessageTray,main:deps.Main,checkBox:deps.CheckBox,appDisplay:deps.AppDisplay,
+            popupMenu:deps.PopupMenu,dialog:deps.Dialog,modalDialog:deps.ModalDialog},
+        gi:{Clutter:deps.Clutter,St:deps.St,GLib:deps.GLib,Pango:deps.Pango,Gio:{SettingsBindFlags:{DEFAULT:0}},
+            Gtk:{Grid,Label:Widget,Switch:Widget,Align:{CENTER:1}}},
+    };
+    function load(name, symbol) {
+        return Function('imports','log','logError',code(name)+'\nreturn '+symbol+';')(imports,deps.log,e=>{throw e;});
+    }
+    for (const [name, key] of Object.entries({
+        notifications:'RemovalNotice',systemAppGuard:'SystemAppGuard',confirmDialog:'ask',
+        uninstallManager:'UninstallManager',appGridMenu:'AppGridMenuPatcher',
+    })) registry[name] = {[key]:load(name,key)};
+    assert.equal(typeof load('packageDetector','PackageDetector'),'function');
+    load('prefs','buildPrefsWidget')();
+    assert.equal(bound,9);
+    return load('extension','init')();
+}
+const Extension = legacy ? null : Function(...Object.keys(deps),source+'\nreturn AppGridUninstallExtension;')(...Object.values(deps));
 const original = Icon.prototype.popupMenu;
-const ext = new Extension();
+const ext = legacy ? legacyInstance() : new Extension();
 ext.enable();
 const icon = new Icon('demo');
 icon.popupMenu();
@@ -136,4 +201,4 @@ assert.equal(removed,2);
 assert.equal(failures,0);
 assert.equal(Icon.prototype.popupMenu,original);
 assert.equal(item.destroyed,true);
-console.log('PASS menu, duplicate prevention, protection, cancel, confirm, disabled format notification lifecycle, optional data and clean teardown');
+console.log('PASS simulated GNOME Shell',shellVersion,'menu, protection, confirmation, notification and teardown');

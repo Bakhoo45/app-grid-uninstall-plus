@@ -17,7 +17,8 @@ export class UninstallManager {
 
     destroy() {
         this._active = false;
-        this._dialog?.close();
+        if (this._dialog)
+            this._dialog.close();
         this._notice.clear();
     }
 
@@ -55,9 +56,9 @@ export class UninstallManager {
                 'Uninstall “' + name + '”?';
             const body = [plan.scope, plan.target].join('\n');
             const approved = await this._prompt(title, body, plan.action, plan);
-            if (approved && this._active && (approved.length || plan.admin?.length)) {
+            if (approved && this._active && (approved.length || (plan.admin && plan.admin.length))) {
                 const data = approved.length ? 'Move ' + approved.length + ' selected data locations to Trash. ' : '';
-                const admin = plan.admin?.length ? 'Permanently delete the reviewed system files for all users. ' : '';
+                const admin = (plan.admin && plan.admin.length) ? 'Permanently delete the reviewed system files for all users. ' : '';
                 const confirm = await this._prompt('Confirm removal of “' + name + '”',
                     admin + data + 'Close the application and save your work first.', 'Confirm removal');
                 if (!confirm)

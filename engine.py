@@ -12,7 +12,8 @@ DATA = Path(GLib.get_user_data_dir())
 APPS = DATA / 'applications'
 CONFIG = Path(GLib.get_user_config_dir())
 CACHE = Path(GLib.get_user_cache_dir())
-STATE = Path(GLib.get_user_state_dir())
+STATE = (Path(GLib.get_user_state_dir()) if hasattr(GLib, 'get_user_state_dir')
+         else Path(os.environ.get('XDG_STATE_HOME') or HOME / '.local/state'))
 LOCAL = Path('/usr/local')
 SYSTEM_APPS = LOCAL / 'share/applications'
 ADMIN_BASES = (Path('/opt'), LOCAL / 'lib', LOCAL / 'opt')
@@ -33,7 +34,11 @@ def valid(name):
 
 
 def within(path, root):
-    return path == root or path.is_relative_to(root)
+    return path == root or root in path.parents
+
+
+def strip_suffix(text, suffix):
+    return text[:-len(suffix)] if text.endswith(suffix) else text
 
 
 def command(line):
@@ -78,7 +83,7 @@ def key(path, field, group='Desktop Entry'):
 
 def local_item(path):
     try:
-        return (path.is_relative_to(HOME) and path != HOME and path.parent.resolve() == path.parent
+        return (within(path, HOME) and path != HOME and path.parent.resolve() == path.parent
                 and path.lstat().st_uid == os.getuid() and not path.is_mount())
     except (RuntimeError, OSError):
         return False
@@ -141,7 +146,7 @@ def read_manifest(root, system=False):
 
 
 def looks_like_bundle(root, exe, desktop):
-    stem = root.name.removesuffix('.app').casefold()
+    stem = strip_suffix(root.name, '.app').casefold()
     app_id = desktop.stem.casefold()
     names = {app_id, app_id.split('.')[-1], exe.name.casefold()}
     if not valid(stem) or stem not in names:
@@ -149,16 +154,16 @@ def looks_like_bundle(root, exe, desktop):
 
     for folder in (root, root / 'share/applications', root / 'usr/share/applications'):
         inside = folder / desktop.name
-        if inside.is_file() and inside.resolve().is_relative_to(root):
+        if inside.is_file() and within(inside.resolve(), root):
             cmd = command(key(inside, 'Exec'))
             if Path(cmd).name.casefold() in (stem, exe.name.casefold()):
                 return True
     ini = root / 'application.ini'
-    if (ini.is_file() and ini.resolve().is_relative_to(root) and
+    if (ini.is_file() and within(ini.resolve(), root) and
             key(ini, 'Name', 'App').casefold() == stem and exe.name.casefold() == stem):
         return True
     return (exe.name.casefold() == stem and
-            any(p.is_file() and p.resolve().is_relative_to(root) for p in
+            any(p.is_file() and within(p.resolve(), root) for p in
                 (root / 'resources/app.asar', root / 'resources/app/package.json')))
 
 
@@ -170,7 +175,7 @@ def target_for(exe, path):
     if not real.is_file() or any(not c.isprintable() or c in '\u202a\u202b\u202c\u202d\u202e' for c in str(real)):
         return None
     for base in ADMIN_BASES + USER_BASES:
-        if not real.is_relative_to(base) or len(real.relative_to(base).parts) < 2:
+        if not within(real, base) or len(real.relative_to(base).parts) < 2:
             continue
         root = base / real.relative_to(base).parts[0]
         if not looks_like_bundle(root, real, path):
@@ -234,7 +239,7 @@ def service_command(path):
 def associations(desktop, target, system, run):
     user_paths, admin, services, notes = set(), set(), [], []
     names = {desktop.stem.casefold(), desktop.stem.split('.')[-1].casefold(),
-             target.name.removesuffix('.app').casefold()}
+             strip_suffix(target.name, '.app').casefold()}
     names = {n for n in names if valid(n)}
     icon = key(desktop, 'Icon')
     shared_icon = False
@@ -366,7 +371,7 @@ def extra_data(plan, desktop, exe, flat_shared=False):
         if pkg.casefold() == app_name.casefold() or pkg.casefold() == real.name.casefold():
             candidates.add(pkg)
     else:
-        folder = Path(plan['target']).name.removesuffix('.app')
+        folder = strip_suffix(Path(plan['target']).name, '.app')
         if folder.casefold() == app_name.casefold() or real.stem.casefold() == app_name.casefold():
             candidates.add(app_name)
 
@@ -399,7 +404,7 @@ def registration(desktop, target):
         exe = binary_for(command(line))
         if exe:
             paths.append(exe)
-        return any(p.is_file() and p.resolve().is_relative_to(target) for p in paths)
+        return any(p.is_file() and within(p.resolve(), target) for p in paths)
     if not points_to_folder(desktop):
         raise ValueError('The launcher does not reference an application file inside this folder.')
     for directory in (APPS, SYSTEM_APPS, Path('/usr/share/applications'), CONFIG / 'autostart'):
